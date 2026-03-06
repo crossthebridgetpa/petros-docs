@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Petros Stack — Memory System Analysis (March 2026)</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --surface: #161b22;
+    --border: #30363d;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --accent: #f78166;
+    --green: #3fb950;
+    --yellow: #d29922;
+    --blue: #58a6ff;
+    --purple: #bc8cff;
+    --orange: #ffa657;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+    padding: 0 1rem;
+  }
+  .container { max-width: 860px; margin: 0 auto; padding: 2rem 0 4rem; }
+  h1 { font-size: 1.8rem; font-weight: 700; margin-bottom: 0.25rem; }
+  .subtitle { color: var(--muted); font-size: 0.95rem; margin-bottom: 2rem; }
+  h2 { font-size: 1.2rem; font-weight: 600; margin: 2.5rem 0 1rem; padding-bottom: 0.5rem; border-bottom: 1px solid var(--border); }
+  h3 { font-size: 1rem; font-weight: 600; margin: 1.5rem 0 0.5rem; color: var(--blue); }
+  p { margin-bottom: 0.75rem; color: var(--text); }
+  a { color: var(--blue); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code { background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 0.1em 0.4em; font-size: 0.875em; font-family: "SFMono-Regular", Consolas, monospace; }
+  pre { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 1rem; overflow-x: auto; margin: 1rem 0; }
+  pre code { background: none; border: none; padding: 0; font-size: 0.85rem; }
+
+  /* Verdict cards */
+  .verdict-grid { display: grid; gap: 1rem; margin: 1.5rem 0; }
+  .verdict-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 1.25rem; }
+  .verdict-card.gold { border-left: 4px solid #d29922; }
+  .verdict-card.silver { border-left: 4px solid #8b949e; }
+  .verdict-card.bronze { border-left: 4px solid #b87333; }
+  .verdict-card.warn { border-left: 4px solid var(--accent); }
+  .medal { font-size: 1.3rem; margin-right: 0.5rem; }
+  .verdict-card h3 { margin-top: 0; color: var(--text); }
+  .verdict-card p { color: var(--muted); font-size: 0.9rem; margin-bottom: 0; }
+
+  /* Matrix table */
+  .matrix { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: 0.875rem; }
+  .matrix th { background: var(--surface); color: var(--muted); font-weight: 600; text-align: left; padding: 0.6rem 0.75rem; border-bottom: 2px solid var(--border); white-space: nowrap; }
+  .matrix td { padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+  .matrix tr:last-child td { border-bottom: none; }
+  .matrix tr:hover td { background: rgba(255,255,255,0.03); }
+  .score-high { color: var(--green); font-weight: 700; }
+  .score-mid { color: var(--yellow); font-weight: 600; }
+  .score-low { color: var(--accent); }
+  .badge { display: inline-block; font-size: 0.7rem; font-weight: 700; padding: 0.15em 0.5em; border-radius: 3px; margin-left: 0.4rem; vertical-align: middle; }
+  .badge-running { background: #1a4a2a; color: var(--green); border: 1px solid var(--green); }
+  .badge-next { background: #1a2a4a; color: var(--blue); border: 1px solid var(--blue); }
+  .badge-new { background: #2a1a4a; color: var(--purple); border: 1px solid var(--purple); }
+
+  /* Deep dive cards */
+  .deep-dive { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 1.5rem; margin: 1.5rem 0; }
+  .deep-dive h3 { margin-top: 0; font-size: 1.05rem; color: var(--text); }
+  .score-row { display: flex; gap: 1.5rem; margin: 1rem 0; flex-wrap: wrap; }
+  .score-pill { background: var(--bg); border: 1px solid var(--border); border-radius: 20px; padding: 0.3rem 0.9rem; font-size: 0.8rem; }
+  .score-pill span { font-weight: 700; }
+  .pros-cons { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: 1rem 0; }
+  @media (max-width: 600px) { .pros-cons { grid-template-columns: 1fr; } }
+  .pros h4, .cons h4 { font-size: 0.8rem; font-weight: 700; margin-bottom: 0.5rem; }
+  .pros h4 { color: var(--green); }
+  .cons h4 { color: var(--accent); }
+  .pros ul, .cons ul { padding-left: 1.2rem; color: var(--muted); font-size: 0.85rem; }
+  .pros li, .cons li { margin-bottom: 0.3rem; }
+  .verdict-line { background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 0.6rem 1rem; font-size: 0.875rem; margin-top: 1rem; }
+
+  /* Compare table */
+  .compare { width: 100%; border-collapse: collapse; font-size: 0.85rem; margin: 1rem 0; }
+  .compare th { background: var(--surface); color: var(--muted); padding: 0.5rem 0.75rem; text-align: left; border-bottom: 2px solid var(--border); }
+  .compare td { padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--border); }
+  .compare .win { color: var(--green); font-weight: 600; }
+  .compare .tie { color: var(--yellow); }
+
+  /* Action plan */
+  .phase { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 1.25rem; margin: 1rem 0; }
+  .phase h3 { margin-top: 0; }
+  .phase.done { border-left: 4px solid var(--green); }
+  .phase.soon { border-left: 4px solid var(--blue); }
+  .phase.later { border-left: 4px solid var(--purple); }
+  .phase ul { padding-left: 1.2rem; color: var(--muted); font-size: 0.9rem; }
+  .phase li { margin-bottom: 0.4rem; }
+
+  /* Scoring formula */
+  .formula-box { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 1rem 1.25rem; margin: 1rem 0; font-size: 0.875rem; }
+  .scoring-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.75rem; margin: 1rem 0; }
+  .scoring-item { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 0.75rem; font-size: 0.85rem; }
+  .scoring-item .weight { color: var(--blue); font-weight: 700; font-size: 1rem; }
+
+  /* Footer */
+  .footer { margin-top: 3rem; padding-top: 1.5rem; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.8rem; }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <h1>⚡ Peter / Petros Stack — Memory System Analysis</h1>
+  <p class="subtitle">March 2026 · Companion to the <a href="https://sene1337.github.io/citadel-docs/memory-enhancement-comparison.html">Citadel stack analysis</a> · Same scoring model, honest baseline</p>
+
+  <!-- Executive Verdict -->
+  <h2>⚡ Executive Verdict</h2>
+  <div class="verdict-grid">
+    <div class="verdict-card gold">
+      <h3><span class="medal">🥇</span> We're Already Past Phase 0 and Phase 1</h3>
+      <p>The Citadel stack is debating whether to adopt enhanced flat files and built-in hybrid search. <strong style="color:var(--text)">We already have both — running in production.</strong> <code>memory_search</code> + <code>memory_get</code> are native OpenClaw tools with semantic retrieval. MEMORY.md has a structured index, TTL decay policy, topic files, and a vault index. The "built-in hybrid search" the Citadel stack is excited about? That's been Peter's default since boot.</p>
+    </div>
+    <div class="verdict-card silver">
+      <h3><span class="medal">🥈</span> The Real Gap: Write-Side Memory Formation</h3>
+      <p>Our retrieval is strong. Our gap is <strong style="color:var(--text)">automatic memory formation at session end</strong>. The hippocampus skill is installed and running crons (encoding every 3h, decay daily) — but currently capturing noise instead of meaningful facts. That's the active fix.</p>
+    </div>
+    <div class="verdict-card bronze">
+      <h3><span class="medal">🥉</span> Best External Add-On: Engram</h3>
+      <p>Go binary, SQLite + FTS5, 336 stars, MIT license. Zero server processes. Our specific use case: precision retrieval across the trading intelligence corpus and research digests where flat-file keyword search is too imprecise.</p>
+    </div>
+    <div class="verdict-card warn">
+      <h3>⚠️ Same Traps Apply</h3>
+      <p>Mem0 (OpenAI dep), Neo4j (infra nightmare), RAG + PostgreSQL (another always-on process). We have 6+ gateway crash history — adding infrastructure is the wrong direction. Don't add complexity to solve a problem that structured markdown can solve.</p>
+    </div>
+  </div>
+  <p style="color:var(--muted);font-size:0.875rem;margin-top:0.5rem"><strong>Confidence: 85%</strong> on the path: Hippocampus signal fix → Engram parallel test → ClawVault watch.</p>
+
+  <!-- Scoring Model -->
+  <h2>📊 Scoring Model</h2>
+  <p style="color:var(--muted);font-size:0.9rem">Same weights as the Citadel analysis for direct comparison.</p>
+  <div class="scoring-grid">
+    <div class="scoring-item"><div class="weight">×0.30</div><strong>₿ Bitcoiner Values</strong><br><span style="color:var(--muted);font-size:0.8rem">Self-hosted, local-first, open source, no vendor lock-in, data sovereignty</span></div>
+    <div class="scoring-item"><div class="weight">×0.30</div><strong>🧠 Memory Quality</strong><br><span style="color:var(--muted);font-size:0.8rem">Retrieval quality, context relevance, human-browsable, agent-retrievable</span></div>
+    <div class="scoring-item"><div class="weight">×0.20</div><strong>⚙️ Difficulty (inverted)</strong><br><span style="color:var(--muted);font-size:0.8rem">Lower raw = easier. Install complexity, maintenance, deps</span></div>
+    <div class="scoring-item"><div class="weight">×0.20</div><strong>💥 Footgun Risk (inverted)</strong><br><span style="color:var(--muted);font-size:0.8rem">Lower raw = safer. Data loss, crashes, API churn</span></div>
+  </div>
+  <div class="formula-box">
+    <strong>Formula:</strong> Score = (BV × 0.3) + (MQ × 0.3) + ((10 − D) × 0.2) + ((10 − F) × 0.2)
+  </div>
+
+  <!-- Matrix -->
+  <h2>📋 Full Comparison Matrix</h2>
+  <div style="overflow-x:auto">
+  <table class="matrix">
+    <thead>
+      <tr>
+        <th>Option</th>
+        <th>₿ Values</th>
+        <th>⚙️ Difficulty</th>
+        <th>💥 Footgun</th>
+        <th>🧠 Quality</th>
+        <th>Overall</th>
+        <th>Verdict</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Peter Current Stack</strong> <span class="badge badge-running">RUNNING</span></td>
+        <td>10</td><td>2</td><td>1</td><td>7.5</td>
+        <td class="score-high">8.65</td>
+        <td style="color:var(--muted)">Already deployed. Our baseline IS enhanced.</td>
+      </tr>
+      <tr>
+        <td><strong>Hippocampus Continuous</strong> <span class="badge badge-next">NEXT</span></td>
+        <td>10</td><td>3</td><td>2</td><td>8.5</td>
+        <td class="score-high">8.65</td>
+        <td style="color:var(--muted)">Closes the write-side gap. Active fix in progress.</td>
+      </tr>
+      <tr>
+        <td><strong>Engram (Go binary)</strong></td>
+        <td>9</td><td>3</td><td>3</td><td>7</td>
+        <td class="score-mid">7.60</td>
+        <td style="color:var(--muted)">Best external add-on. Parallel test it.</td>
+      </tr>
+      <tr>
+        <td><strong>ClawVault (Versatly)</strong></td>
+        <td>8</td><td>5</td><td>6</td><td>8</td>
+        <td class="score-mid">6.60</td>
+        <td style="color:var(--muted)">Best long-term. Wait to May 2026.</td>
+      </tr>
+      <tr>
+        <td><strong>Memento</strong> <span class="badge badge-new">NEW</span></td>
+        <td>8</td><td>3</td><td>7</td><td>6</td>
+        <td class="score-mid">6.20</td>
+        <td style="color:var(--muted)">Watch. Too new.</td>
+      </tr>
+      <tr>
+        <td><strong>openclaw-engram</strong></td>
+        <td>5</td><td>5</td><td>7</td><td>8</td>
+        <td class="score-low">5.50</td>
+        <td style="color:var(--muted)">OpenAI dep. Skip.</td>
+      </tr>
+      <tr>
+        <td><strong>Mem0 OSS (self-hosted)</strong></td>
+        <td>4</td><td>7</td><td>5</td><td>9</td>
+        <td class="score-low">5.50</td>
+        <td style="color:var(--muted)">Best quality. Worst values.</td>
+      </tr>
+      <tr>
+        <td><strong>RAG + PostgreSQL pgvector</strong></td>
+        <td>7</td><td>8</td><td>6</td><td>7</td>
+        <td class="score-low">5.40</td>
+        <td style="color:var(--muted)">Another always-on server. No.</td>
+      </tr>
+      <tr>
+        <td><strong>Neo4j Graph</strong></td>
+        <td>6</td><td>9</td><td>7</td><td>8</td>
+        <td class="score-low">5.00</td>
+        <td style="color:var(--muted)">Infra nightmare. Hard no.</td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+
+  <!-- Deep Dives -->
+  <h2>🃏 Option Deep-Dives</h2>
+
+  <div class="deep-dive">
+    <h3>1. Peter Current Stack — 8.65/10 <span class="badge badge-running">RUNNING</span></h3>
+    <p style="color:var(--muted);font-size:0.9rem">This is our baseline. It's already ahead of what Citadel is recommending as a Phase 0/1 target.</p>
+    <p><strong>What's live:</strong></p>
+    <ul style="padding-left:1.2rem;color:var(--muted);font-size:0.875rem;margin:0.5rem 0">
+      <li><code>memory_search</code> + <code>memory_get</code> — native semantic retrieval, built into OpenClaw. This IS the "hybrid search + temporal decay" the community is excited about enabling.</li>
+      <li><strong>MEMORY.md structured index</strong> — 5-category progressive format with row-level summaries and wikilinks</li>
+      <li><strong>TTL Decay Policy</strong> — explicit staleness thresholds per content type (tool output: 5 turns, prices: 3 turns, memory files: 20 turns)</li>
+      <li><strong>Daily memory files</strong> — <code>memory/YYYY-MM-DD.md</code> for episodic session log</li>
+      <li><strong>Boot sequence</strong> — AGENTS.md defines ordered file reads with explicit context budget</li>
+      <li><strong>Git-backed</strong> — 30-min auto-sync, fully reversible in &lt;5 minutes</li>
+    </ul>
+    <div class="score-row">
+      <div class="score-pill">₿ Values <span style="color:var(--green)">10/10</span></div>
+      <div class="score-pill">Difficulty <span style="color:var(--green)">2/10</span></div>
+      <div class="score-pill">Footgun <span style="color:var(--green)">1/10</span></div>
+      <div class="score-pill">Quality <span style="color:var(--yellow)">7.5/10</span></div>
+    </div>
+    <div class="verdict-line">Gap: write-side memory formation is still manual. Retrieval is strong; promotion is inconsistent.</div>
+  </div>
+
+  <div class="deep-dive">
+    <h3>2. Hippocampus Continuous — 8.65/10 <span class="badge badge-next">NEXT MOVE</span></h3>
+    <p style="color:var(--muted);font-size:0.9rem">Based on Stanford Generative Agents (Park et al., 2023). The skill is installed and crons are running — but signal quality needs tuning.</p>
+    <p><strong>What it closes:</strong> Automatic memory encoding after each session, importance-weighted decay, reflection cycles that generate higher-order insights, cross-session reinforcement.</p>
+    <div class="pros-cons">
+      <div class="pros">
+        <h4>✅ Pros</h4>
+        <ul>
+          <li>Local skill, markdown output, zero cloud deps</li>
+          <li>Already installed and cron-scheduled</li>
+          <li>Importance scoring (0.0–1.0) with automatic reinforcement</li>
+          <li>Core memories (0.7+) auto-load at session start</li>
+          <li>Worst case: bad memory files → git rollback clears it</li>
+        </ul>
+      </div>
+      <div class="cons">
+        <h4>⚠️ Cons</h4>
+        <ul>
+          <li>Currently capturing noise (subagent output, system messages)</li>
+          <li>Signal extraction needs tuning</li>
+          <li>12 memories so far — too small to be useful</li>
+          <li>Manual curation still needed until encoding improves</li>
+        </ul>
+      </div>
+    </div>
+    <div class="score-row">
+      <div class="score-pill">₿ Values <span style="color:var(--green)">10/10</span></div>
+      <div class="score-pill">Difficulty <span style="color:var(--yellow)">3/10</span></div>
+      <div class="score-pill">Footgun <span style="color:var(--green)">2/10</span></div>
+      <div class="score-pill">Quality <span style="color:var(--green)">8.5/10</span></div>
+    </div>
+    <div class="verdict-line"><strong>Action:</strong> Fix signal extraction to filter noise. Measure context hit rate before/after over 10 sessions.</div>
+  </div>
+
+  <div class="deep-dive">
+    <h3>3. Engram (Go binary) — 7.60/10</h3>
+    <p style="color:var(--muted);font-size:0.9rem">Go binary, SQLite + FTS5, 336 GitHub stars, MIT license. No cloud deps. Best external option for both Citadel and our stack.</p>
+    <p><strong>Why it's relevant for us specifically:</strong> Flat-file keyword search is too imprecise for the trading intelligence corpus. Research digests from <code>knowledge/</code> and <code>data/trading-intelligence/</code> don't surface well through the MEMORY.md index alone. Engram enables ranked semantic retrieval across this corpus.</p>
+    <div class="pros-cons">
+      <div class="pros">
+        <h4>✅ Pros</h4>
+        <ul>
+          <li>Go binary: no runtime deps, single file, fast</li>
+          <li>SQLite + FTS5: zero server processes, inspectable</li>
+          <li>336 stars, most battle-tested external option</li>
+          <li>MIT license. Your data. Forever.</li>
+          <li>No LLM calls for core operations</li>
+        </ul>
+      </div>
+      <div class="cons">
+        <h4>⚠️ Cons</h4>
+        <ul>
+          <li>SQLite not human-browsable like markdown</li>
+          <li>Integration requires wrapper code</li>
+          <li>No native OpenClaw hooks</li>
+        </ul>
+      </div>
+    </div>
+    <div class="score-row">
+      <div class="score-pill">₿ Values <span style="color:var(--green)">9/10</span></div>
+      <div class="score-pill">Difficulty <span style="color:var(--yellow)">3/10</span></div>
+      <div class="score-pill">Footgun <span style="color:var(--yellow)">3/10</span></div>
+      <div class="score-pill">Quality <span style="color:var(--yellow)">7/10</span></div>
+    </div>
+    <div class="verdict-line"><strong>Action:</strong> Install in parallel. Run same retrieval queries against Engram and flat files for 2 weeks. If Engram wins ≥20% of queries → integrate.</div>
+  </div>
+
+  <div class="deep-dive">
+    <h3>4. ClawVault (Versatly) — 6.60/10</h3>
+    <p style="color:var(--muted);font-size:0.9rem">Purpose-built for OpenClaw. Best long-term architecture. 2 months old as of March 2026 — too young to trust in production.</p>
+    <p><strong>Our specific interest:</strong> Multi-agent memory. Peter (desktop) and Andrew (VPS) currently sync via Nostr relay. Shared memory graph would keep both agents coherent on research and commitments without manual sync scripts.</p>
+    <p><strong>LoCoMo benchmark:</strong> 74% vs 68.5% for Mem0/Zep competitors. Obsidian-compatible vault (human-browsable). Redis required for vector search.</p>
+    <div class="verdict-line"><strong>Decision gate (May 2026):</strong> Active contributors ≥2? Bugs being fixed? If yes → pilot. If no → Engram + flat files is permanent.</div>
+  </div>
+
+  <!-- Compare vs Citadel -->
+  <h2>🔍 How We Compare to Citadel</h2>
+  <div style="overflow-x:auto">
+  <table class="compare">
+    <thead>
+      <tr><th>Dimension</th><th>Citadel (Brad)</th><th>Peter (Wesley)</th><th>Edge</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Baseline memory</td><td>Unstructured flat files</td><td>Structured index + TTL + topics</td><td class="win">Peter</td></tr>
+      <tr><td>Built-in retrieval</td><td>Not enabled yet</td><td><code>memory_search</code> + <code>memory_get</code> running</td><td class="win">Peter</td></tr>
+      <tr><td>Write-side formation</td><td>Manual</td><td>Hippocampus running (signal fix in progress)</td><td class="tie">Tie → Peter soon</td></tr>
+      <tr><td>Boot sequence</td><td>Basic</td><td>Ordered + context-budgeted</td><td class="win">Peter</td></tr>
+      <tr><td>Context decay</td><td>Not implemented</td><td>TTL policy in AGENTS.md</td><td class="win">Peter</td></tr>
+      <tr><td>Git backup</td><td>Unknown</td><td>30-min auto-sync</td><td class="win">Peter</td></tr>
+      <tr><td>Multi-agent ready</td><td>Citadel concept</td><td>Peter + Andrew via Nostr relay</td><td class="tie">Tie</td></tr>
+      <tr><td>Next move</td><td>Enable built-ins + priority tags</td><td>Hippocampus signal fix + Engram test</td><td class="win">Both sensible</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p style="color:var(--muted);font-size:0.875rem;margin-top:0.75rem">The Citadel doc is a useful external validation that our architecture choices are correct — file-based, local-first, structured index, built-in retrieval first. They're working toward what Peter already runs.</p>
+
+  <!-- Action Plan -->
+  <h2>🗺️ Action Plan</h2>
+
+  <div class="phase done">
+    <h3>Phase 0 — Already Done ✅</h3>
+    <ul>
+      <li><code>memory_search</code> + <code>memory_get</code>: running</li>
+      <li>MEMORY.md structured index with TTL decay policy: running</li>
+      <li>Boot sequence with ordered file reads + context budget: running</li>
+      <li>Git-backed with 30-min auto-sync: running</li>
+      <li>Hippocampus encoding cron (3h) + decay cron (daily): running</li>
+    </ul>
+  </div>
+
+  <div class="phase soon">
+    <h3>Phase 1 — This Month</h3>
+    <ul>
+      <li><strong>Fix hippocampus signal extraction</strong> — filter subagent noise, capture user preferences/decisions/facts. Clean the 12-memory index. Measure context hit rate over 10 sessions.</li>
+      <li><strong>Engram parallel test</strong> — install Go binary, run same queries against Engram and flat files for 2 weeks. Decision gate: ≥20% improvement → integrate.</li>
+    </ul>
+  </div>
+
+  <div class="phase later">
+    <h3>Phase 2 — 60–90 Days</h3>
+    <ul>
+      <li><strong>ClawVault decision gate</strong> — check active contributors ≥2, bugs being fixed. If yes → pilot.</li>
+      <li><strong>Multi-agent memory</strong> — if ClawVault pilots: extend to Peter/Andrew shared memory graph for research and commitment sync across nodes.</li>
+    </ul>
+  </div>
+
+  <div style="background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:1rem 1.25rem;margin-top:1rem">
+    <strong>Rollback Protocol:</strong> Everything is markdown + git.<br>
+    <pre style="margin:0.5rem 0 0;background:var(--bg)"><code>git revert HEAD~1          # rolls back memory file changes
+systemctl --user stop hippocampus   # kills background process</code></pre>
+    <span style="color:var(--muted);font-size:0.85rem">&lt;5 minutes to clean state. This is why markdown-first wins.</span>
+  </div>
+
+  <div class="footer">
+    Generated 2026-03-06 · Stack: Peter (OpenClaw, pop-os) · Scoring: same weights as <a href="https://sene1337.github.io/citadel-docs/memory-enhancement-comparison.html">Citadel analysis</a> for direct comparison · Built by <a href="https://crossthebridge.io">Cross The Bridge Consulting</a>
+  </div>
+
+</div>
+</body>
+</html>
